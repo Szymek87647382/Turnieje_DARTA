@@ -108,7 +108,8 @@ const app = {
 
   /* ================= AUTH ================= */
   async adminRegister() {
-    const email = document.getElementById("admin-email").value.trim();
+    const rawLogin = document.getElementById("admin-email").value.trim().toLowerCase();
+    const email = rawLogin.includes("@") ? rawLogin : `${rawLogin}@darts.local`;
     const password = document.getElementById("admin-pass").value;
     if (!email || password.length < 4) return alert("Podaj poprawny e-mail i hasło (min. 4 znaki).");
     if (this.isCloud) {
@@ -125,7 +126,8 @@ const app = {
   },
 
   async adminLogin() {
-    const email = document.getElementById("admin-email").value.trim();
+    const rawLogin = document.getElementById("admin-email").value.trim().toLowerCase();
+    const email = rawLogin.includes("@") ? rawLogin : `${rawLogin}@darts.local`;
     const password = document.getElementById("admin-pass").value;
     if (this.isCloud) {
       const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
