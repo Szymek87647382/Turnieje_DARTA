@@ -233,3 +233,27 @@ table.data-table td:first-child, table.data-table th:first-child { text-align: l
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
   padding: 12px; margin-bottom: 10px;
 }
+/* Blokada przybliżania (double-tap zoom) na iPhone przy szybkim klikaniu */
+html, body, button, input, select, textarea, .kb-container, .kb-container button {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, select, textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  font-size: 16px; /* iOS nie przybliża pól formularza od 16px */
+}
+
+/* Podświetlenie zalogowanego zawodnika w statystykach */
+tr.row-me td {
+  background: rgba(59, 130, 246, 0.22);
+  font-weight: 800;
+  color: #ffffff;
+}
+.avg-pill {
+  font-size: 0.72rem;
+  color: #93c5fd;
+  margin-left: 5px;
+  font-weight: 600;
+}
