@@ -419,7 +419,7 @@ const app = {
 
   switchTTab(tab) {
     document.querySelectorAll("#t-tabs .tab-btn").forEach(b => b.classList.toggle("active", b.dataset.ttab === tab));
-    ["boards", "groups", "bracket", "matches"].forEach(t => document.getElementById("ttab-" + t).classList.toggle("hidden", t !== tab));
+    ["boards", "groups", "bracket", "matches", "stats"].forEach(t => document.getElementById("ttab-" + t).classList.toggle("hidden", t !== tab));
   },
 
   renderTournamentViews() {
@@ -427,6 +427,7 @@ const app = {
     this.renderGroups();
     this.renderBrackets();
     this.renderMatches();
+    this.renderTournamentStats();
   },
 
   renderBoards() {
@@ -448,7 +449,87 @@ const app = {
       `;
     }).join("");
   },
+  getPlayerStatsMap() {
+    const map = {};
+    this.players.forEach(p => {
+      map[p.id] = {
+        id: p.id, name: p.nick,
+        points: 0, darts: 0,
+        c100: 0, c140: 0, c180: 0,
+        highCo: 0, coHits: 0, coAttempts: 0
+      };
+    });
+    const addTurns = (pid, turns) => {
+      const s = map[pid]; if (!s || !Array.isArray(turns)) return;
+      turns.forEach(t => {
+        s.points += t.scored || 0;
+        s.darts += t.darts || 3;
+        if (t.scored === 180) s.c180++;
+        else if (t.scored >= 140) s.c140++;
+        else if (t.scored >= 100) s.c100++;
+        if (t.rem === 0 && t.scored > 0) {
+          s.coHits++;
+          s.coAttempts++;
+          if (t.scored > s.highCo) s.highCo = t.scored;
+        }
+      });
+    };
+    this.matches.forEach(m => {
+      const st = m.current_leg_state || {};
+      if (st.p1) addTurns(m.player1_id, st.p1);
+      if (st.p2) addTurns(m.player2_id, st.p2);
+    });
+    return map;
+  },
 
+  getMatchAvgForSlot(m, slot) {
+    const arr = m.current_leg_state ? (slot === 1 ? m.current_leg_state.p1 : m.current_leg_state.p2) : null;
+    if (!arr || !arr.length) return "";
+    const pts = arr.reduce((a, b) => a + (b.scored || 0), 0);
+    const drt = arr.reduce((a, b) => a + (b.darts || 3), 0);
+    return drt ? ((pts / drt) * 3).toFixed(2) : "";
+  },
+
+  renderTournamentStats() {
+    const el = document.getElementById("tournament-stats-container");
+    if (!el) return;
+    const map = this.getPlayerStatsMap();
+    const rows = Object.values(map).map(s => {
+      const avg = s.darts ? ((s.points / s.darts) * 3).toFixed(2) : "0.00";
+      const coPct = s.coAttempts ? Math.round((s.coHits / s.coAttempts) * 100) + "%" : "—";
+      return { ...s, avg: parseFloat(avg), avgStr: avg, coPct };
+    }).sort((a, b) => b.avg - a.avg || b.c180 - a.c180);
+
+    const myNick = (this.playerNick || "").trim().toLowerCase();
+    el.innerHTML = `
+      <div class="group-box">
+        <h3>Statystyki turniejowe</h3>
+        <div style="overflow-x:auto">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Zawodnik</th><th>AVG</th><th>100+</th><th>140+</th><th>180</th><th>High CO</th><th>Double %</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => {
+                const isMe = myNick && r.name.trim().toLowerCase() === myNick;
+                return `<tr class="${isMe ? "row-me" : ""}">
+                  <td>${r.name}</td>
+                  <td>${r.avgStr}</td>
+                  <td>${r.c100}</td>
+                  <td>${r.c140}</td>
+                  <td>${r.c180}</td>
+                  <td>${r.highCo || "—"}</td>
+                  <td>${r.coPct}</td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }, 
+  
   computeGroupStandings(gIndex) {
     const gp = this.players.filter(p => p.group_index === gIndex);
     const gm = this.matches.filter(m => m.stage === "group" && m.group_index === gIndex && m.status === "finished");
@@ -504,8 +585,8 @@ const app = {
         const rm = sm.filter(m => m.round === r);
         html += `<div class="bracket-round"><h4>Runda ${r}</h4>${rm.map(m => `
           <div class="b-match" onclick="app.startMatchFlow('${m.id}')">
-            <div class="b-row ${m.winner_slot === 1 ? "win" : ""}"><span>${m.player1_name}</span><span>${m.p1_legs}</span></div>
-            <div class="b-row ${m.winner_slot === 2 ? "win" : ""}"><span>${m.player2_name}</span><span>${m.p2_legs}</span></div>
+            <div class="b-row ${m.winner_slot === 1 ? "win" : ""}"><span>${m.player1_name}${this.getMatchAvgForSlot(m, 1) ? `<span class="avg-pill">${this.getMatchAvgForSlot(m, 1)}</span>` : ""}</span><span>${m.p1_legs}</span></div>
+            <div class="b-row ${m.winner_slot === 2 ? "win" : ""}"><span>${m.player2_name}${this.getMatchAvgForSlot(m, 2) ? `<span class="avg-pill">${this.getMatchAvgForSlot(m, 2)}</span>` : ""}</span><span>${m.p2_legs}</span></div>
           </div>`).join("")}</div>`;
       }
       html += `</div>`;
