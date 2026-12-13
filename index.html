@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Darts Arena — Organizacja Turniejów</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- GÓRNA NAWIGACJA (ukryta w trakcie meczu) -->
+    <header id="topbar" class="topbar">
+      <div class="brand" onclick="app.goHome()">🎯 Darts<span>Arena</span></div>
+      <div class="topbar-right">
+        <span id="conn-badge" class="badge badge-local">Lokalny</span>
+        <span id="user-badge" class="badge hidden"></span>
+        <button id="btn-logout" class="btn btn-sm btn-ghost hidden" onclick="app.logout()">Wyloguj</button>
+      </div>
+    </header>
+
+    <!-- 1. EKRAN STARTOWY / LOGOWANIE -->
+    <section id="view-auth" class="view active">
+      <div class="auth-hero">
+        <h1>Organizacja i obsługa turniejów darta na żywo</h1>
+        <p>Wybierz rolę, aby rozpocząć lub dołączyć do turnieju.</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button class="tab-btn active" data-tab="admin" onclick="app.switchAuthTab('admin')">Administrator</button>
+        <button class="tab-btn" data-tab="player" onclick="app.switchAuthTab('player')">Zawodnik</button>
+        <button class="tab-btn" data-tab="board" onclick="app.switchAuthTab('board')">Telefon przy tarczy</button>
+      </div>
+
+      <!-- Panel Admin -->
+      <div id="auth-admin" class="card auth-card">
+        <h2>Panel Administratora</h2>
+        <div class="form-group">
+          <label>E-mail</label>
+          <input type="email" id="admin-email" placeholder="admin@przyklad.pl" />
+        </div>
+        <div class="form-group">
+          <label>Hasło</label>
+          <input type="password" id="admin-pass" placeholder="••••••••" />
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="app.adminLogin()">Zaloguj się</button>
+          <button class="btn btn-secondary" onclick="app.adminRegister()">Załóż konto</button>
+        </div>
+      </div>
+
+      <!-- Panel Zawodnik -->
+      <div id="auth-player" class="card auth-card hidden">
+        <h2>Wejście dla Zawodnika</h2>
+        <p class="muted">Nie musisz zakładać konta. Wpisz swój nick oraz dane od organizatora.</p>
+        <div class="form-group">
+          <label>Twój nick</label>
+          <input type="text" id="player-nick" placeholder="np. Kowal" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>4-cyfrowy kod turnieju</label>
+            <input type="text" id="player-code" maxlength="4" placeholder="1234" inputmode="numeric" />
+          </div>
+          <div class="form-group">
+            <label>Hasło turnieju</label>
+            <input type="password" id="player-pass" placeholder="Hasło" />
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" onclick="app.playerEnter()">Wejdź do turnieju</button>
+      </div>
+
+      <!-- Panel Telefon przy tarczy -->
+      <div id="auth-board" class="card auth-card hidden">
+        <h2>Tryb telefonu przy tarczy</h2>
+        <p class="muted">Zaloguj urządzenie jako stałą stację obsługującą konkretną tarczę (np. G1-T1).</p>
+        <div class="form-row">
+          <div class="form-group">
+            <label>4-cyfrowy kod turnieju</label>
+            <input type="text" id="board-code-t" maxlength="4" placeholder="1234" inputmode="numeric" />
+          </div>
+          <div class="form-group">
+            <label>Hasło turnieju</label>
+            <input type="password" id="board-pass" placeholder="Hasło" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Kod tarczy</label>
+          <input type="text" id="board-station-code" placeholder="np. G1-T1 lub T1" />
+        </div>
+        <button class="btn btn-primary btn-block" onclick="app.boardLogin()">Połącz z tarczą</button>
+      </div>
+    </section>
+
+    <!-- 2. DASHBOARD ADMINISTRATORA (LISTA / KREATOR TURNIEJU) -->
+    <section id="view-admin-home" class="view">
+      <div class="section-header">
+        <h2>Twoje turnieje</h2>
+        <button class="btn btn-primary" onclick="app.openCreateTournament()">+ Nowy turniej</button>
+      </div>
+      <div id="admin-tournaments-list" class="grid-cards"></div>
+    </section>
+
+    <!-- 3. KREATOR TURNIEJU -->
+    <section id="view-create" class="view">
+      <div class="section-header">
+        <h2>Nowy turniej</h2>
+        <button class="btn btn-ghost" onclick="app.showView('view-admin-home')">← Powrót</button>
+      </div>
+      <div class="card">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Nazwa turnieju</label>
+            <input type="text" id="ct-name" placeholder="np. Puchar Krośnieńskiej Ligi Darta" />
+          </div>
+          <div class="form-group">
+            <label>4-cyfrowy kod turnieju</label>
+            <div class="input-with-btn">
+              <input type="text" id="ct-code" maxlength="4" inputmode="numeric" />
+              <button class="btn btn-sm btn-secondary" onclick="app.generateRandomCode()">Losuj</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Ogólne hasło dostępu</label>
+            <input type="text" id="ct-pass" value="dart2026" />
+          </div>
+          <div class="form-group">
+            <label>Format rozgrywek</label>
+            <select id="ct-format" onchange="app.onFormatChange()">
+              <option value="SE">Pojedyncza eliminacja (Single Elimination)</option>
+              <option value="DE">Podwójna eliminacja (Double Elimination)</option>
+              <option value="RR_SE">Round Robin (Grupy) + Pojedyncza eliminacja</option>
+              <option value="RR_SE2">Round Robin (Grupy) + SE ×2 (Main & Plate)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Punkty startowe</label>
+            <select id="ct-start">
+              <option value="501" selected>501</option>
+              <option value="301">301</option>
+              <option value="701">701</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Zasada kończenia</label>
+            <select id="ct-out">
+              <option value="DO" selected>Double Out</option>
+              <option value="SO">Straight Out</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Setów do wygranej</label>
+            <input type="number" id="ct-sets" min="1" max="15" value="1" />
+          </div>
+          <div class="form-group">
+            <label>Legów w secie (do wygranej)</label>
+            <input type="number" id="ct-legs" min="1" max="15" value="3" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Liczba zawodników</label>
+            <input type="number" id="ct-players-count" min="2" max="64" value="8" />
+          </div>
+          <div class="form-group" id="ct-groups-wrap">
+            <label>Liczba grup</label>
+            <input type="number" id="ct-groups" min="1" max="16" value="2" />
+          </div>
+          <div class="form-group" id="ct-assign-wrap">
+            <label>Przydział do grup</label>
+            <select id="ct-assign">
+              <option value="random">Losowy</option>
+              <option value="manual">Ręczny</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Liczba dostępnych tarcz</label>
+            <input type="number" id="ct-boards" min="1" max="24" value="2" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Lista zawodników (każdy w nowej linii; w trybie ręcznym możesz podać nr grupy po dwukropku, np. <code>Janek:1</code>)</label>
+          <textarea id="ct-players-list" rows="6" placeholder="Anna&#10;Bartek&#10;Cezary&#10;Darek&#10;Ewa&#10;Filip&#10;Grzegorz&#10;Hanna"></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" onclick="app.createTournament()">Utwórz turniej i wygeneruj terminarz</button>
+      </div>
+    </section>
+
+    <!-- 4. WIDOK TURNIEJU (ADMIN / ZAWODNIK / TARCZA) -->
+    <section id="view-tournament" class="view">
+      <div class="section-header">
+        <div>
+          <h2 id="t-title">Turniej</h2>
+          <div class="meta-line">
+            <span>Kod: <strong id="t-code"></strong></span>
+            <span>Hasło: <strong id="t-pass-display"></strong></span>
+            <span id="t-format-label"></span>
+            <span id="t-board-mode-badge" class="badge badge-warn hidden"></span>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="app.goHome()">← Wyjdź</button>
+      </div>
+
+      <div class="sub-tabs" id="t-tabs">
+        <button class="tab-btn active" data-ttab="boards" onclick="app.switchTTab('boards')">Tarcze</button>
+        <button class="tab-btn" data-ttab="groups" onclick="app.switchTTab('groups')">Grupy & Tabele</button>
+        <button class="tab-btn" data-ttab="bracket" onclick="app.switchTTab('bracket')">Drabinki</button>
+        <button class="tab-btn" data-ttab="matches" onclick="app.switchTTab('matches')">Mecze & Markerzy</button>
+      </div>
+
+      <div id="ttab-boards" class="ttab-pane active">
+        <div id="boards-grid" class="grid-cards"></div>
+      </div>
+
+      <div id="ttab-groups" class="ttab-pane hidden">
+        <div id="groups-container"></div>
+      </div>
+
+      <div id="ttab-bracket" class="ttab-pane hidden">
+        <div id="bracket-container"></div>
+      </div>
+
+      <div id="ttab-matches" class="ttab-pane hidden">
+        <div id="matches-container"></div>
+      </div>
+    </section>
+
+    <!-- 5. EKRAN WYBORU MARKERA (PRZED BULL-OFFEM) -->
+    <section id="view-marker-select" class="view">
+      <div class="card modal-card">
+        <h2>Wybierz markera (sędziego)</h2>
+        <p id="ms-match-info" class="muted"></p>
+        <div class="form-group">
+          <label>Wybierz z listy zawodników lub wpisz imię:</label>
+          <select id="ms-select"></select>
+        </div>
+        <div class="form-group">
+          <label>Lub inna osoba (spoza listy):</label>
+          <input type="text" id="ms-custom" placeholder="Imię / nick sędziego" />
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="app.confirmMarker()">Potwierdź markera → Rzut do bulla</button>
+          <button class="btn btn-ghost" onclick="app.exitMatchScreen()">Anuluj</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. EKRAN RZUTU DO BULLA (BULL-OFF) -->
+    <section id="view-bull" class="view">
+      <div class="card modal-card text-center">
+        <h2>Rzut do bulla</h2>
+        <p class="muted">Który zawodnik trafił bliżej środka tarczy?</p>
+        <div class="bull-players">
+          <button class="btn-bull" onclick="app.selectBullWinner(1)">
+            <span class="bull-label">Zawodnik 1</span>
+            <strong id="bull-p1-name">P1</strong>
+          </button>
+          <button class="btn-bull" onclick="app.selectBullWinner(2)">
+            <span class="bull-label">Zawodnik 2</span>
+            <strong id="bull-p2-name">P2</strong>
+          </button>
+        </div>
+        <div class="btn-row center" style="margin-top: 16px;">
+          <button class="btn btn-secondary" onclick="app.bullTie()">Remis (np. oba 25/50) — powtórka</button>
+          <button class="btn btn-ghost" onclick="app.exitMatchScreen()">Wyjdź</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. EKRAN MECZU — LICZNIK 501 (WZOROWANY NA n01 DARTS) -->
+    <section id="view-match" class="view match-fullscreen">
+      <!-- Górna belka meczu -->
+      <div class="m-header">
+        <div class="m-player" id="m-p1-header">
+          <span class="turn-dot" id="m-dot-1">●</span>
+          <span id="m-p1-name">Player 1</span>
+        </div>
+        <div class="m-score-badge">
+          <span id="m-legs-score">0 - 0</span>
+          <small id="m-sets-score" class="hidden">S: 0-0</small>
+        </div>
+        <div class="m-player right" id="m-p2-header">
+          <span id="m-p2-name">Player 2</span>
+          <span class="turn-dot" id="m-dot-2">●</span>
+        </div>
+        <button class="icon-btn" title="Ustawienia / Tryb klawiatury" onclick="app.openMatchSettings()">⚙️</button>
+      </div>
+
+      <!-- Nagłówek tabeli -->
+      <div class="m-table-head">
+        <div>Scored</div>
+        <div>To Go</div>
+        <div class="mid">Darts</div>
+        <div>Scored</div>
+        <div>To Go</div>
+      </div>
+
+      <!-- Historia rzutów (podzielona pionową linią) -->
+      <div id="m-history" class="m-history"></div>
+
+      <!-- Duże liczniki punktów na żywo -->
+      <div class="m-big-scores">
+        <div id="m-big-1" class="big-score active">
+          <div class="big-num" id="m-rem-1">501</div>
+          <div class="big-sub" id="m-avg-1">AVG: 0.00</div>
+          <div class="checkout-hint" id="m-co-1"></div>
+        </div>
+        <div id="m-big-2" class="big-score">
+          <div class="big-num" id="m-rem-2">501</div>
+          <div class="big-sub" id="m-avg-2">AVG: 0.00</div>
+          <div class="checkout-hint" id="m-co-2"></div>
+        </div>
+      </div>
+
+      <!-- Pasek akcji nad klawiaturą -->
+      <div class="m-action-bar">
+        <button onclick="app.exitMatchScreen()">Exit</button>
+        <button onclick="app.undoTurn()">Cofnij</button>
+        <button onclick="app.openMatchStats()">Stats</button>
+        <button onclick="app.openMatchSettings()">Tryb: <span id="m-mode-label">Suma</span></button>
+      </div>
+
+      <!-- Podgląd bieżącego wpisu (dla wszystkich 3 trybów) -->
+      <div id="m-input-preview" class="m-input-preview">
+        <span id="m-preview-text">Wpisz wynik...</span>
+      </div>
+
+      <!-- KLAWIATURY (3 TRYBY, STAŁA WYSOKOŚĆ, NIE ZASŁANIAJĄ EKRANU) -->
+      <div id="kb-container" class="kb-container">
+        <!-- Tryb 1: Suma 3 lotek -->
+        <div id="kb-mode-sum" class="kb-grid-num">
+          <button onclick="app.kbNum('1')">1</button>
+          <button onclick="app.kbNum('2')">2</button>
+          <button onclick="app.kbNum('3')">3</button>
+          <button onclick="app.kbNum('4')">4</button>
+          <button onclick="app.kbNum('5')">5</button>
+          <button onclick="app.kbNum('6')">6</button>
+          <button onclick="app.kbNum('7')">7</button>
+          <button onclick="app.kbNum('8')">8</button>
+          <button onclick="app.kbNum('9')">9</button>
+          <button class="kb-fn" onclick="app.kbBackspace()">⌫</button>
+          <button onclick="app.kbNum('0')">0</button>
+          <button class="kb-enter" onclick="app.kbEnter()">Enter</button>
+        </div>
+
+        <!-- Tryb 2: Każda lotka osobno -->
+        <div id="kb-mode-dart" class="kb-grid-num hidden">
+          <button onclick="app.kbDartNum('1')">1</button>
+          <button onclick="app.kbDartNum('2')">2</button>
+          <button onclick="app.kbDartNum('3')">3</button>
+          <button onclick="app.kbDartNum('4')">4</button>
+          <button onclick="app.kbDartNum('5')">5</button>
+          <button onclick="app.kbDartNum('6')">6</button>
+          <button onclick="app.kbDartNum('7')">7</button>
+          <button onclick="app.kbDartNum('8')">8</button>
+          <button onclick="app.kbDartNum('9')">9</button>
+          <button class="kb-fn" onclick="app.kbDartBackspace()">⌫</button>
+          <button onclick="app.kbDartNum('0')">0</button>
+          <button class="kb-enter" onclick="app.kbDartAdd()">OK</button>
+        </div>
+
+        <!-- Tryb 3: Klawiatura Triple (T) / Double (D) -->
+        <div id="kb-mode-td" class="kb-td hidden">
+          <div class="td-mods">
+            <button id="td-btn-t" class="btn-t" onclick="app.setTdMod('T')">TRIPLE (T)</button>
+            <button id="td-btn-d" class="btn-d" onclick="app.setTdMod('D')">DOUBLE (D)</button>
+            <button class="kb-fn" onclick="app.tdUndoDart()">⌫ Lotka</button>
+          </div>
+          <div class="td-nums">
+            <button onclick="app.tdHit(1)">1</button><button onclick="app.tdHit(2)">2</button><button onclick="app.tdHit(3)">3</button><button onclick="app.tdHit(4)">4</button><button onclick="app.tdHit(5)">5</button>
+            <button onclick="app.tdHit(6)">6</button><button onclick="app.tdHit(7)">7</button><button onclick="app.tdHit(8)">8</button><button onclick="app.tdHit(9)">9</button><button onclick="app.tdHit(10)">10</button>
+            <button onclick="app.tdHit(11)">11</button><button onclick="app.tdHit(12)">12</button><button onclick="app.tdHit(13)">13</button><button onclick="app.tdHit(14)">14</button><button onclick="app.tdHit(15)">15</button>
+            <button onclick="app.tdHit(16)">16</button><button onclick="app.tdHit(17)">17</button><button onclick="app.tdHit(18)">18</button><button onclick="app.tdHit(19)">19</button><button onclick="app.tdHit(20)">20</button>
+            <button class="kb-fn" onclick="app.tdHit(0)">0 (Miss)</button>
+            <button onclick="app.tdHit(25)">25</button>
+            <button class="btn-bull-key" onclick="app.tdHit(50)">50</button>
+            <button class="kb-enter span-2" onclick="app.tdCommitTurn()">Zatwierdź</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODAL USTAWIEŃ MECZU (KOŁO ZĘBATE) -->
+    <div id="modal-settings" class="modal-backdrop hidden">
+      <div class="card modal-inner">
+        <h3>Ustawienia wpisywania wyników</h3>
+        <div class="mode-list">
+          <button class="mode-opt" data-mode="sum" onclick="app.setInputMode('sum')">
+            <strong>1. Suma 3 lotek</strong>
+            <span>Np. 60, 100, 140, 180</span>
+          </button>
+          <button class="mode-opt" data-mode="dart" onclick="app.setInputMode('dart')">
+            <strong>2. Każda lotka osobno</strong>
+            <span>Np. 20, 20, 57 albo 60, 60, 20</span>
+          </button>
+          <button class="mode-opt" data-mode="td" onclick="app.setInputMode('td')">
+            <strong>3. Triple (T) / Double (D)</strong>
+            <span>Np. 20, T20, D16</span>
+          </button>
+        </div>
+        <button class="btn btn-secondary btn-block" onclick="app.closeModal('modal-settings')">Zamknij</button>
+      </div>
+    </div>
+
+    <!-- MODAL STATYSTYK MECZU -->
+    <div id="modal-stats" class="modal-backdrop hidden">
+      <div class="card modal-inner">
+        <h3>Statystyki meczu</h3>
+        <div id="stats-content"></div>
+        <button class="btn btn-secondary btn-block" onclick="app.closeModal('modal-stats')">Zamknij</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
