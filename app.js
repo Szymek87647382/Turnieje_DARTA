@@ -278,10 +278,16 @@ const app = {
     const matches = this.generateSchedule(tObj, players, boards);
 
     if (this.isCloud) {
-      await this.sb.from("tournaments").insert(tObj);
-      await this.sb.from("players").insert(players);
-      await this.sb.from("boards").insert(boards);
-      if (matches.length) await this.sb.from("matches").insert(matches);
+      const r1 = await this.sb.from("tournaments").insert(tObj);
+      if (r1.error) return alert("Błąd turnieju: " + r1.error.message);
+      const r2 = await this.sb.from("players").insert(players);
+      if (r2.error) return alert("Błąd zawodników: " + r2.error.message);
+      const r3 = await this.sb.from("boards").insert(boards);
+      if (r3.error) return alert("Błąd tarcz: " + r3.error.message);
+      if (matches.length) {
+        const r4 = await this.sb.from("matches").insert(matches);
+        if (r4.error) return alert("Błąd meczów: " + r4.error.message);
+      }
     } else {
       const db = this.localRead();
       db.tournaments.push(tObj);
