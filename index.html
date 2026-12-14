@@ -49,14 +49,23 @@
         </div>
       </div>
 
-      <!-- Panel Zawodnik -->
+      <!-- Panel Zawodnik (Gość lub Konto Gracza) -->
       <div id="auth-player" class="card auth-card hidden">
         <h2>Wejście dla Zawodnika</h2>
-        <p class="muted">Nie musisz zakładać konta. Wpisz swój nick oraz dane od organizatora.</p>
         <div class="form-group">
           <label>Twój nick</label>
           <input type="text" id="player-nick" placeholder="np. Kowal" />
         </div>
+        <div class="form-group">
+          <label>Hasło do konta gracza (opcjonalnie — bez e-maila, do zbierania statystyk)</label>
+          <input type="password" id="player-acc-pass" placeholder="Wpisz hasło, aby się zalogować/założyć konto" />
+        </div>
+        <div class="btn-row" style="margin-bottom:14px">
+          <button class="btn btn-secondary" onclick="app.playerAccountRegister()">Załóż konto gracza</button>
+          <button class="btn btn-secondary" onclick="app.playerAccountLogin()">Zaloguj na konto</button>
+        </div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:12px 0" />
+        <p class="muted" style="margin-bottom:8px">Dołącz do turnieju (lub potwierdź udział):</p>
         <div class="form-row">
           <div class="form-group">
             <label>4-cyfrowy kod turnieju</label>
@@ -67,7 +76,7 @@
             <input type="password" id="player-pass" placeholder="Hasło" />
           </div>
         </div>
-        <button class="btn btn-primary btn-block" onclick="app.playerEnter()">Wejdź do turnieju</button>
+        <button class="btn btn-primary btn-block" onclick="app.playerEnter()">Wejdź / Potwierdź udział</button>
       </div>
 
       <!-- Panel Telefon przy tarczy -->
@@ -122,6 +131,10 @@
           </div>
         </div>
         <div class="form-row">
+          <div class="form-group">
+            <label>Data turnieju (zostaw puste jeśli na teraz)</label>
+            <input type="date" id="ct-date" />
+          </div>
           <div class="form-group">
             <label>Ogólne hasło dostępu</label>
             <input type="text" id="ct-pass" value="dart2026" />
@@ -406,6 +419,13 @@
             <strong>3. Triple (T) / Double (D)</strong>
             <span>Np. 20, T20, D16</span>
           </button>
+        </div>
+        <label style="margin-top:8px">Kolor aplikacji:</label>
+        <div class="theme-swatches">
+          <button class="swatch" data-t="default" onclick="app.setTheme('default')">Granat</button>
+          <button class="swatch" data-t="emerald" onclick="app.setTheme('emerald')">Szmaragd</button>
+          <button class="swatch" data-t="crimson" onclick="app.setTheme('crimson')">Rubin</button>
+          <button class="swatch" data-t="light" onclick="app.setTheme('light')">Jasny</button>
         </div>
         <button class="btn btn-secondary btn-block" onclick="app.closeModal('modal-settings')">Zamknij</button>
       </div>
