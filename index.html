@@ -431,6 +431,20 @@
       </div>
     </div>
 
+    <!-- MODAL CHECKOUT: W ILU LOTKACH SKOŃCZYŁEŚ? -->
+    <div id="modal-checkout" class="modal-backdrop hidden">
+      <div class="card modal-inner text-center">
+        <h3>Checkout! W ilu lotkach?</h3>
+        <p id="co-modal-info" class="muted" style="margin-bottom:14px"></p>
+        <div class="btn-row" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px">
+          <button class="btn btn-primary" style="font-size:1.5rem;padding:18px 0" onclick="app.finishCheckoutWithDarts(1)">1</button>
+          <button class="btn btn-primary" style="font-size:1.5rem;padding:18px 0" onclick="app.finishCheckoutWithDarts(2)">2</button>
+          <button class="btn btn-primary" style="font-size:1.5rem;padding:18px 0" onclick="app.finishCheckoutWithDarts(3)">3</button>
+        </div>
+        <p class="muted" style="font-size:0.8rem">Możesz też kliknąć 1, 2 lub 3 na klawiaturze.</p>
+      </div>
+    </div>
+    
     <!-- MODAL STATYSTYK MECZU -->
     <div id="modal-stats" class="modal-backdrop hidden">
       <div class="card modal-inner">
