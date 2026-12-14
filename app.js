@@ -499,9 +499,9 @@ const app = {
         if (t.scored === 180) s.c180++;
         else if (t.scored >= 140) s.c140++;
         else if (t.scored >= 100) s.c100++;
-        if (t.rem === 0 && t.scored > 0) {
-          s.coHits++;
-          s.coAttempts++;
+        if (t.coAttempt) s.coAttempts += t.coAttempt;
+        if (t.coHit) {
+          s.coHits += t.coHit;
           if (t.scored > s.highCo) s.highCo = t.scored;
         }
       });
@@ -528,7 +528,7 @@ const app = {
     const map = this.getPlayerStatsMap();
     const rows = Object.values(map).map(s => {
       const avg = s.darts ? ((s.points / s.darts) * 3).toFixed(2) : "0.00";
-      const coPct = s.coAttempts ? Math.round((s.coHits / s.coAttempts) * 100) + "%" : "—";
+      const coPct = s.coAttempts ? `${s.coHits}/${s.coAttempts} (${Math.round((s.coHits / s.coAttempts) * 100)}%)` : "—";
       return { ...s, avg: parseFloat(avg), avgStr: avg, coPct };
     }).sort((a, b) => b.avg - a.avg || b.c180 - a.c180);
 
@@ -882,6 +882,13 @@ const app = {
   },
 
   handlePhysicalKey(e) {
+    if (!document.getElementById("modal-checkout").classList.contains("hidden")) {
+      if (["1", "2", "3"].includes(e.key)) {
+        e.preventDefault();
+        this.finishCheckoutWithDarts(parseInt(e.key, 10));
+      }
+      return;
+    }
     if (!document.getElementById("view-match").classList.contains("active")) return;
     if (this.inputMode === "sum") {
       if (e.key >= "0" && e.key <= "9") this.kbNum(e.key);
@@ -890,7 +897,80 @@ const app = {
     }
   },
 
-  async commitScore(scored, dartsUsed) {
+  isDoubleAttemptScore(rem) {
+    // Zasada: parzyste 2..40 oraz dokładnie 50 (Bull)
+    return (rem >= 2 && rem <= 40 && rem % 2 === 0) || rem === 50;
+  },
+
+  async commitScore(scored, dartsUsed, forceDartsCount = null, skipModal = false) {
+    const m = this.activeMatch;
+    const st = m.current_leg_state;
+    const p = st.turn;
+    const rem = this.getRem(p);
+    let newRem = rem - scored;
+
+    // Bust (fura)
+    if (newRem < 0 || (this.tournament.out_mode === "DO" && newRem === 1)) {
+      scored = 0; newRem = rem;
+    }
+
+    // Jeśli gracz zakończył lega (newRem === 0) w trybie Sumy i nie podał jeszcze liczby lotek -> pokaż modal 1 / 2 / 3
+    if (newRem === 0 && !skipModal && forceDartsCount === null && this.inputMode === "sum") {
+      this._pendingCheckout = { scored, rem, player: p };
+      document.getElementById("co-modal-info").textContent =
+        `${p === 1 ? m.player1_name : m.player2_name} schodzi z ${rem} pkt.`;
+      document.getElementById("modal-checkout").classList.remove("hidden");
+      return;
+    }
+
+    const used = forceDartsCount !== null ? forceDartsCount : dartsUsed;
+    const isAttempt = this.isDoubleAttemptScore(rem);
+    const isHit = (newRem === 0 && scored > 0);
+
+    (p === 1 ? st.p1 : st.p2).push({
+      scored,
+      rem: newRem,
+      darts: used,
+      coAttempt: isAttempt ? (isHit ? 1 : (rem <= 40 || rem === 50 ? used : 1)) : 0,
+      coHit: isHit ? 1 : 0
+    });
+
+    if (newRem === 0) {
+      // Wygrany leg
+      if (p === 1) m.p1_legs++; else m.p2_legs++;
+      const legsToWin = this.tournament.legs_per_set;
+      if (m.p1_legs >= legsToWin || m.p2_legs >= legsToWin) {
+        if (m.p1_legs >= legsToWin) m.p1_sets++; else m.p2_sets++;
+        if (m.p1_sets >= this.tournament.sets_to_win || m.p2_sets >= this.tournament.sets_to_win) {
+          await this.finishMatch(m.p1_sets >= this.tournament.sets_to_win ? 1 : 2);
+          return;
+        }
+        m.p1_legs = 0; m.p2_legs = 0;
+      }
+      const nextStarter = (m.p1_legs + m.p2_legs) % 2 === 0 ? m.first_thrower : (m.first_thrower === 1 ? 2 : 1);
+      m.current_leg_state = this.newLegState(nextStarter);
+    } else {
+      st.turn = p === 1 ? 2 : 1;
+      // Automatyczne przełączenie na tryb "1 lotka" gdy kolejny gracz ma <= 40 i parzystą (lub 50)
+      const nextRem = this.getRem(st.turn);
+      if (this.inputMode === "sum" && nextRem <= 40 && nextRem > 0) {
+        this.inputMode = "dart";
+        this.applyInputModeUI();
+      }
+    }
+
+    await this.saveMatch(m);
+    this.renderMatchUI();
+  },
+
+  async finishCheckoutWithDarts(dartsCount) {
+    const pending = this._pendingCheckout;
+    if (!pending) return;
+    this._pendingCheckout = null;
+    document.getElementById("modal-checkout").classList.add("hidden");
+    await this.commitScore(pending.scored, dartsCount, dartsCount, true);
+  },
+  
     const m = this.activeMatch;
     const st = m.current_leg_state;
     const p = st.turn;
