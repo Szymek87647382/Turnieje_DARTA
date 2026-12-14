@@ -44,6 +44,8 @@ const app = {
       b.textContent = "Supabase Live";
       b.className = "badge badge-live";
     }
+    const savedTheme = localStorage.getItem("da_theme") || "default";
+    document.body.dataset.theme = savedTheme;
     this.generateRandomCode();
     document.addEventListener("keydown", (e) => this.handlePhysicalKey(e));
     this.restoreSession();
@@ -154,6 +156,35 @@ const app = {
     return db.tournaments.find(t => t.code === code && t.access_password === pass);
   },
 
+  setTheme(theme) {
+    document.body.dataset.theme = theme;
+    localStorage.setItem("da_theme", theme);
+  },
+
+  async playerAccountRegister() {
+    const nick = document.getElementById("player-nick").value.trim();
+    const pass = document.getElementById("player-acc-pass").value;
+    if (!nick || pass.length < 3) return alert("Podaj nick i hasło (min. 3 znaki).");
+    if (this.isCloud) {
+      const { error } = await this.sb.from("player_accounts").insert({ nick, password_hash: btoa(pass) });
+      if (error) return alert("Taki nick jest już zajęty lub błąd: " + error.message);
+    }
+    alert(`Konto gracza „${nick}” zostało utworzone! Możesz teraz wpisać kod i hasło turnieju.`);
+  },
+
+  async playerAccountLogin() {
+    const nick = document.getElementById("player-nick").value.trim();
+    const pass = document.getElementById("player-acc-pass").value;
+    if (!nick || !pass) return alert("Podaj nick i hasło do konta.");
+    if (this.isCloud) {
+      const { data } = await this.sb.from("player_accounts").select("*").eq("nick", nick).eq("password_hash", btoa(pass)).maybeSingle();
+      if (!data) return alert("Nieprawidłowy nick lub hasło.");
+      this.playerAccount = data;
+    }
+    this.playerNick = nick;
+    alert(`Zalogowano jako ${nick}. Teraz wpisz kod i hasło turnieju, aby dołączyć lub potwierdzić udział.`);
+  },
+  
   async playerEnter() {
     const nick = document.getElementById("player-nick").value.trim();
     const code = document.getElementById("player-code").value.trim();
@@ -228,6 +259,7 @@ const app = {
 
   async createTournament() {
     const name = document.getElementById("ct-name").value.trim() || "Turniej Darta";
+    const scheduled_date = document.getElementById("ct-date")?.value || null;
     const code = document.getElementById("ct-code").value.trim();
     const access_password = document.getElementById("ct-pass").value.trim() || "dart2026";
     const format = document.getElementById("ct-format").value;
@@ -248,7 +280,7 @@ const app = {
     const tObj = {
       id: this.uid(), owner_id: this.user?.id || null, name, code, access_password,
       format, start_score, out_mode, sets_to_win, legs_per_set,
-      player_count: playersInput.length, group_count, group_assign_mode, board_count, status: "active"
+      player_count: playersInput.length, group_count, group_assign_mode, board_count, scheduled_date, status: "active"
     };
 
     // Przydział zawodników
@@ -749,10 +781,10 @@ const app = {
       const act2 = (st.turn === 2 && i === st.p2.length);
       html += `
         <div class="h-row">
-          <div class="h-cell ${act1 ? "active-input" : ""}">${a ? a.scored : (act1 ? (this.getPreviewShort() || "…") : "")}</div>
+          <div class="h-cell ${a ? "editable" : ""} ${act1 ? "active-input" : ""}" ${a ? `onclick="app.editHistoryScore(1, ${i})"` : ""}>${a ? a.scored : (act1 ? (this.getPreviewShort() || "…") : "")}</div>
           <div class="h-cell">${a ? a.rem : ""}</div>
           <div class="h-cell h-mid">${(i + 1) * 3}</div>
-          <div class="h-cell ${act2 ? "active-input" : ""}">${b ? b.scored : (act2 ? (this.getPreviewShort() || "…") : "")}</div>
+          <div class="h-cell ${b ? "editable" : ""} ${act2 ? "active-input" : ""}" ${b ? `onclick="app.editHistoryScore(2, ${i})"` : ""}>${b ? b.scored : (act2 ? (this.getPreviewShort() || "…") : "")}</div>
           <div class="h-cell">${b ? b.rem : ""}</div>
         </div>`;
     }
@@ -782,7 +814,15 @@ const app = {
 
   /* Tryb 1: Suma */
   kbNum(n) { if (this.sumBuf.length < 3) { this.sumBuf += n; this.renderMatchUI(); } },
-  kbBackspace() { this.sumBuf = this.sumBuf.slice(0, -1); this.renderMatchUI(); },
+  kbBackspace() {
+    if (this.sumBuf.length > 0) {
+      this.sumBuf = this.sumBuf.slice(0, -1);
+      this.renderMatchUI();
+    } else {
+      // Pole puste — cofnięcie kolejki do poprzedniego zawodnika
+      this.undoTurn();
+    }
+  },
   kbEnter() {
     if (!this.sumBuf) return;
     const val = parseInt(this.sumBuf, 10);
@@ -886,6 +926,31 @@ const app = {
     this.renderMatchUI();
   },
 
+  async editHistoryScore(playerNum, idx) {
+    const st = this.activeMatch.current_leg_state;
+    const arr = playerNum === 1 ? st.p1 : st.p2;
+    if (!arr[idx]) return;
+    const raw = prompt(`Edytuj wynik kolejki #${idx + 1} (obecnie ${arr[idx].scored}):`, arr[idx].scored);
+    if (raw === null) return;
+    const newVal = parseInt(raw, 10);
+    if (isNaN(newVal) || newVal < 0 || newVal > 180) return alert("Podaj liczbę od 0 do 180.");
+    arr[idx].scored = newVal;
+    // Przelicz pozostałe punkty (To Go) od tej kolejki w dół
+    let runningRem = idx === 0 ? st.startScore : arr[idx - 1].rem;
+    for (let k = idx; k < arr.length; k++) {
+      const next = runningRem - arr[k].scored;
+      if (next < 0 || (this.tournament.out_mode === "DO" && next === 1)) {
+        arr[k].scored = 0;
+        arr[k].rem = runningRem;
+      } else {
+        arr[k].rem = next;
+        runningRem = next;
+      }
+    }
+    await this.saveMatch(this.activeMatch);
+    this.renderMatchUI();
+  },
+  
   async undoTurn() {
     const st = this.activeMatch.current_leg_state;
     const prev = st.turn === 1 ? 2 : 1;
