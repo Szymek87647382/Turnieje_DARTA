@@ -970,41 +970,6 @@ const app = {
     document.getElementById("modal-checkout").classList.add("hidden");
     await this.commitScore(pending.scored, dartsCount, dartsCount, true);
   },
-  
-    const m = this.activeMatch;
-    const st = m.current_leg_state;
-    const p = st.turn;
-    const rem = this.getRem(p);
-    let newRem = rem - scored;
-
-    // Bust (fura)
-    if (newRem < 0 || (this.tournament.out_mode === "DO" && newRem === 1)) {
-      scored = 0; newRem = rem;
-    }
-
-    (p === 1 ? st.p1 : st.p2).push({ scored, rem: newRem, darts: dartsUsed });
-
-    if (newRem === 0) {
-      // Wygrany leg
-      if (p === 1) m.p1_legs++; else m.p2_legs++;
-      const legsToWin = this.tournament.legs_per_set;
-      if (m.p1_legs >= legsToWin || m.p2_legs >= legsToWin) {
-        if (m.p1_legs >= legsToWin) m.p1_sets++; else m.p2_sets++;
-        if (m.p1_sets >= this.tournament.sets_to_win || m.p2_sets >= this.tournament.sets_to_win) {
-          await this.finishMatch(m.p1_sets >= this.tournament.sets_to_win ? 1 : 2);
-          return;
-        }
-        m.p1_legs = 0; m.p2_legs = 0;
-      }
-      const nextStarter = (m.p1_legs + m.p2_legs) % 2 === 0 ? m.first_thrower : (m.first_thrower === 1 ? 2 : 1);
-      m.current_leg_state = this.newLegState(nextStarter);
-    } else {
-      st.turn = p === 1 ? 2 : 1;
-    }
-
-    await this.saveMatch(m);
-    this.renderMatchUI();
-  },
 
   async editHistoryScore(playerNum, idx) {
     const st = this.activeMatch.current_leg_state;
