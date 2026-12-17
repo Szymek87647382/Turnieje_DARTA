@@ -1,4 +1,4 @@
-/* DartsArena — GitHub Pages + Supabase (z automatycznym fallbackiem localStorage) */
+/* DartsArena — GitHub Pages + Supabase (Konta Graczy, Lobby Online 6-cyfrowe, Statystyki łączne, Turnieje) */
 const CHECKOUTS = {
   170:"T20 T20 BULL",167:"T20 T19 BULL",164:"T20 T18 BULL",161:"T20 T17 BULL",160:"T20 T20 D20",
   158:"T20 T20 D19",157:"T20 T19 D20",156:"T20 T20 D18",155:"T20 T19 D19",154:"T20 T18 D20",
@@ -19,6 +19,7 @@ const app = {
   isCloud: false,
   role: null, // 'admin' | 'player' | 'board'
   user: null,
+  playerAccount: null,
   playerNick: null,
   assignedBoardCode: null,
   tournament: null,
@@ -26,14 +27,17 @@ const app = {
   players: [],
   matches: [],
   activeMatch: null,
+  activeLobby: null,
   realtimeSub: null,
+  lobbySub: null,
+  _pendingCheckout: null,
 
   // Stan klawiatury meczu
   inputMode: localStorage.getItem("da_input_mode") || "sum", // 'sum' | 'dart' | 'td'
   sumBuf: "",
   dartBuf: "",
-  currentDarts: [], // [{label, val, isDouble}]
-  tdMod: "S", // 'S' | 'T' | 'D'
+  currentDarts: [],
+  tdMod: "S",
 
   init() {
     const cfg = window.SUPABASE_CONFIG || {};
@@ -58,6 +62,13 @@ const app = {
   localWrite(db) { localStorage.setItem(DB_KEY, JSON.stringify(db)); },
   uid() { return crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2); },
 
+  async hashPass(pass) {
+    if (!window.crypto || !crypto.subtle) return btoa(pass);
+    const enc = new TextEncoder().encode("darts_salt_" + pass);
+    const buf = await crypto.subtle.digest("SHA-256", enc);
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  },
+
   restoreSession() {
     const s = localStorage.getItem("da_session");
     if (!s) return;
@@ -68,6 +79,12 @@ const app = {
         this.user = data.user;
         this.updateBadges();
         this.loadAdminTournaments();
+      } else if (data.role === "player_account" && data.account) {
+        this.role = "player";
+        this.playerAccount = data.account;
+        this.playerNick = data.account.nick;
+        this.updateBadges();
+        this.openPlayerHub();
       }
     } catch {}
   },
@@ -91,14 +108,17 @@ const app = {
   },
 
   goHome() {
-    if (this.role === "admin") { this.loadAdminTournaments(); }
-    else { this.logout(); }
+    if (this.role === "admin") this.loadAdminTournaments();
+    else if (this.role === "player" && this.playerAccount) this.openPlayerHub();
+    else this.logout();
   },
 
   logout() {
     if (this.realtimeSub && this.sb) { this.sb.removeChannel(this.realtimeSub); this.realtimeSub = null; }
+    if (this.lobbySub && this.sb) { this.sb.removeChannel(this.lobbySub); this.lobbySub = null; }
     localStorage.removeItem("da_session");
-    this.role = null; this.user = null; this.tournament = null; this.assignedBoardCode = null;
+    this.role = null; this.user = null; this.playerAccount = null; this.playerNick = null;
+    this.tournament = null; this.activeLobby = null; this.assignedBoardCode = null;
     this.updateBadges();
     this.showView("view-auth");
   },
@@ -108,12 +128,17 @@ const app = {
     ["admin", "player", "board"].forEach(t => document.getElementById("auth-" + t).classList.toggle("hidden", t !== tab));
   },
 
-  /* ================= AUTH ================= */
+  setTheme(theme) {
+    document.body.dataset.theme = theme;
+    localStorage.setItem("da_theme", theme);
+  },
+
+  /* ================= AUTH: ADMIN ================= */
   async adminRegister() {
     const rawLogin = document.getElementById("admin-email").value.trim().toLowerCase();
     const email = rawLogin.includes("@") ? rawLogin : `${rawLogin}@darts.local`;
     const password = document.getElementById("admin-pass").value;
-    if (!email || password.length < 4) return alert("Podaj poprawny e-mail i hasło (min. 4 znaki).");
+    if (!email || password.length < 4) return alert("Podaj poprawny login i hasło (min. 4 znaki).");
     if (this.isCloud) {
       const { error } = await this.sb.auth.signUp({ email, password });
       if (error) return alert(error.message);
@@ -138,7 +163,7 @@ const app = {
     } else {
       const db = this.localRead();
       const adm = db.admins.find(a => a.email === email && a.password === password);
-      if (!adm) return alert("Nieprawidłowy e-mail lub hasło (w trybie lokalnym najpierw kliknij 'Załóż konto').");
+      if (!adm) return alert("Nieprawidłowy login lub hasło.");
       this.user = adm;
     }
     this.role = "admin";
@@ -147,6 +172,291 @@ const app = {
     this.loadAdminTournaments();
   },
 
+  /* ================= AUTH: KONTO GRACZA (BEZ E-MAILA) ================= */
+  async playerAccountRegister() {
+    const nick = document.getElementById("player-nick").value.trim();
+    const pass = document.getElementById("player-acc-pass").value;
+    if (!nick || nick.length < 2) return alert("Wpisz nick (minimum 2 znaki).");
+    if (!pass || pass.length < 3) return alert("Wpisz hasło do konta (minimum 3 znaki).");
+    if (!this.isCloud) return alert("Konta graczy i Lobby Online wymagają połączenia z Supabase.");
+
+    const password_hash = await this.hashPass(pass);
+    const { data: existing } = await this.sb.from("player_accounts").select("id").ilike("nick", nick).maybeSingle();
+    if (existing) return alert(`Nick „${nick}” jest już zajęty.`);
+
+    const { data, error } = await this.sb.from("player_accounts").insert({ nick, password_hash }).select().single();
+    if (error) return alert("Błąd rejestracji: " + error.message);
+
+    this.role = "player";
+    this.playerAccount = data;
+    this.playerNick = data.nick;
+    localStorage.setItem("da_session", JSON.stringify({ role: "player_account", account: data }));
+    this.updateBadges();
+    await this.openPlayerHub();
+  },
+
+  async playerAccountLogin() {
+    const nick = document.getElementById("player-nick").value.trim();
+    const pass = document.getElementById("player-acc-pass").value;
+    if (!nick || !pass) return alert("Wpisz nick i hasło do konta.");
+    if (!this.isCloud) return alert("Konta graczy i Lobby Online wymagają połączenia z Supabase.");
+
+    const password_hash = await this.hashPass(pass);
+    const legacy_hash = btoa(pass);
+    const { data, error } = await this.sb.from("player_accounts").select("*").ilike("nick", nick).maybeSingle();
+    if (error) return alert("Błąd logowania: " + error.message);
+    if (!data) return alert("Nie znaleziono konta o takim nicku.");
+    if (data.password_hash !== password_hash && data.password_hash !== legacy_hash) {
+      return alert("Nieprawidłowe hasło do konta.");
+    }
+
+    this.role = "player";
+    this.playerAccount = data;
+    this.playerNick = data.nick;
+    localStorage.setItem("da_session", JSON.stringify({ role: "player_account", account: data }));
+    this.updateBadges();
+    await this.openPlayerHub();
+  },
+
+  /* ================= PANEL GRACZA (HUB) & LOBBY ONLINE ================= */
+  async openPlayerHub() {
+    document.getElementById("hub-nick").textContent = this.playerNick || "Gracz";
+    this.showView("view-player-hub");
+    const avg10 = await this.getLast10LegsAvg(this.playerNick);
+    document.getElementById("hub-avg-badge").textContent = `AVG (10 legów): ${avg10}`;
+    await this.loadCombinedStats();
+  },
+
+  switchHubTab(tab) {
+    document.querySelectorAll("#hub-tabs .tab-btn").forEach(b => b.classList.toggle("active", b.dataset.htab === tab));
+    ["lobby", "tournaments", "stats"].forEach(t => {
+      document.getElementById("hub-tab-" + t).classList.toggle("hidden", t !== tab);
+    });
+    if (tab === "stats") this.loadCombinedStats();
+  },
+
+  async enterTournamentFromHub() {
+    const code = document.getElementById("hub-t-code").value.trim();
+    const pass = document.getElementById("hub-t-pass").value;
+    if (code.length !== 4 || !pass) return alert("Wpisz 4-cyfrowy kod i hasło turnieju.");
+    const t = await this.findTournamentByCodePass(code, pass);
+    if (!t) return alert("Nie znaleziono turnieju o podanym kodzie i haśle.");
+    await this.openTournament(t.id);
+  },
+
+  async getLast10LegsAvg(nick) {
+    if (!this.isCloud || !nick) return "—";
+    const { data } = await this.sb
+      .from("player_leg_stats")
+      .select("points_scored, darts_thrown")
+      .ilike("player_nick", nick)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (!data || !data.length) return "—";
+    const pts = data.reduce((a, r) => a + (r.points_scored || 0), 0);
+    const drt = data.reduce((a, r) => a + (r.darts_thrown || 0), 0);
+    return drt ? ((pts / drt) * 3).toFixed(2) : "—";
+  },
+
+  async recordLegStats({ nick, accountId = null, sourceType, sourceId = null, turns = [], wonLeg = false }) {
+    if (!this.isCloud || !nick || !turns.length) return;
+    let pts = 0, darts = 0, c100 = 0, c140 = 0, c180 = 0, highCo = 0, coHits = 0, coAtt = 0;
+    turns.forEach(t => {
+      const sc = t.scored || 0;
+      pts += sc;
+      darts += t.darts || 3;
+      if (sc === 180) c180++;
+      else if (sc >= 140) c140++;
+      else if (sc >= 100) c100++;
+      if (t.coAttempt) coAtt += t.coAttempt;
+      if (t.coHit) {
+        coHits += t.coHit;
+        if (sc > highCo) highCo = sc;
+      }
+    });
+    await this.sb.from("player_leg_stats").insert({
+      player_nick: nick,
+      account_id: accountId,
+      source_type: sourceType,
+      source_id: sourceId,
+      points_scored: pts,
+      darts_thrown: darts,
+      c100, c140, c180,
+      high_checkout: highCo,
+      co_hits: coHits,
+      co_attempts: coAtt,
+      won_leg: wonLeg
+    });
+  },
+
+  async loadCombinedStats() {
+    const el = document.getElementById("hub-stats-content");
+    if (!this.isCloud || !el) return;
+    const { data } = await this.sb
+      .from("player_leg_stats")
+      .select("*")
+      .ilike("player_nick", this.playerNick)
+      .order("created_at", { ascending: false });
+
+    const rows = data || [];
+    const calc = (subset) => {
+      const legs = subset.length;
+      const wins = subset.filter(r => r.won_leg).length;
+      const pts = subset.reduce((a, r) => a + r.points_scored, 0);
+      const drt = subset.reduce((a, r) => a + r.darts_thrown, 0);
+      const c100 = subset.reduce((a, r) => a + r.c100, 0);
+      const c140 = subset.reduce((a, r) => a + r.c140, 0);
+      const c180 = subset.reduce((a, r) => a + r.c180, 0);
+      const highCo = Math.max(0, ...subset.map(r => r.high_checkout || 0));
+      const coH = subset.reduce((a, r) => a + r.co_hits, 0);
+      const coA = subset.reduce((a, r) => a + r.co_attempts, 0);
+      return {
+        legs, wins,
+        avg: drt ? ((pts / drt) * 3).toFixed(2) : "0.00",
+        c100, c140, c180,
+        highCo: highCo || "—",
+        coPct: coA ? `${coH}/${coA} (${Math.round((coH / coA) * 100)}%)` : "—"
+      };
+    };
+
+    const all = calc(rows);
+    const last10 = calc(rows.slice(0, 10));
+    const tourn = calc(rows.filter(r => r.source_type === "tournament"));
+    const lob = calc(rows.filter(r => r.source_type === "lobby"));
+
+    el.innerHTML = `
+      <h3 style="margin-bottom:10px">Statystyki łączne: ${this.playerNick}</h3>
+      <div style="overflow-x:auto">
+        <table class="data-table">
+          <thead>
+            <tr><th>Zakres</th><th>Legi (W)</th><th>AVG</th><th>100+</th><th>140+</th><th>180</th><th>High CO</th><th>Double %</th></tr>
+          </thead>
+          <tbody>
+            <tr class="row-me"><td>Wszystkie (Łącznie)</td><td>${all.legs} (${all.wins})</td><td>${all.avg}</td><td>${all.c100}</td><td>${all.c140}</td><td>${all.c180}</td><td>${all.highCo}</td><td>${all.coPct}</td></tr>
+            <tr><td>Ostatnie 10 legów</td><td>${last10.legs} (${last10.wins})</td><td>${last10.avg}</td><td>${last10.c100}</td><td>${last10.c140}</td><td>${last10.c180}</td><td>${last10.highCo}</td><td>${last10.coPct}</td></tr>
+            <tr><td>Tylko Turnieje</td><td>${tourn.legs} (${tourn.wins})</td><td>${tourn.avg}</td><td>${tourn.c100}</td><td>${tourn.c140}</td><td>${tourn.c180}</td><td>${tourn.highCo}</td><td>${tourn.coPct}</td></tr>
+            <tr><td>Tylko Lobby Online</td><td>${lob.legs} (${lob.wins})</td><td>${lob.avg}</td><td>${lob.c100}</td><td>${lob.c140}</td><td>${lob.c180}</td><td>${lob.highCo}</td><td>${lob.coPct}</td></tr>
+          </tbody>
+        </table>
+      </div>`;
+  },
+
+  async createLobby() {
+    if (!this.isCloud) return alert("Lobby online wymaga połączenia z Supabase.");
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const start_score = parseInt(document.getElementById("lb-start").value, 10);
+    const out_mode = document.getElementById("lb-out").value;
+    const sets_to_win = Math.max(1, parseInt(document.getElementById("lb-sets").value, 10) || 1);
+    const legs_per_set = Math.max(1, parseInt(document.getElementById("lb-legs").value, 10) || 3);
+
+    const { data, error } = await this.sb.from("lobbies").insert({
+      code,
+      host_nick: this.playerNick,
+      host_account_id: this.playerAccount?.id || null,
+      start_score, out_mode, sets_to_win, legs_per_set,
+      status: "waiting",
+      state: { p1_legs: 0, p2_legs: 0, p1_sets: 0, p2_sets: 0, turn: 1, startScore: start_score, p1: [], p2: [] }
+    }).select().single();
+
+    if (error) return alert("Błąd tworzenia lobby: " + error.message);
+    await this.openLobbyRoom(data);
+  },
+
+  async joinLobby() {
+    if (!this.isCloud) return alert("Lobby online wymaga połączenia z Supabase.");
+    const code = document.getElementById("lb-join-code").value.trim();
+    if (code.length !== 6) return alert("Wpisz dokładnie 6-cyfrowy kod lobby.");
+
+    const { data: lobby } = await this.sb.from("lobbies").select("*").eq("code", code).maybeSingle();
+    if (!lobby) return alert("Nie znaleziono lobby o takim kodzie.");
+
+    if (lobby.host_nick !== this.playerNick && !lobby.guest_nick) {
+      const { data: updated, error } = await this.sb
+        .from("lobbies")
+        .update({ guest_nick: this.playerNick, guest_account_id: this.playerAccount?.id || null })
+        .eq("id", lobby.id)
+        .select()
+        .single();
+      if (error) return alert("Błąd dołączania: " + error.message);
+      await this.openLobbyRoom(updated);
+    } else {
+      await this.openLobbyRoom(lobby);
+    }
+  },
+
+  async openLobbyRoom(lobby) {
+    this.activeLobby = lobby;
+    document.getElementById("lr-code").textContent = lobby.code;
+    document.getElementById("lr-settings").textContent =
+      `${lobby.start_score} ${lobby.out_mode} • Sety do ${lobby.sets_to_win} • Legi do ${lobby.legs_per_set}`;
+    document.getElementById("lr-host-name").textContent = lobby.host_nick;
+    document.getElementById("lr-guest-name").textContent = lobby.guest_nick || "Oczekiwanie...";
+    document.getElementById("lr-host-avg").textContent = `AVG (10): ${await this.getLast10LegsAvg(lobby.host_nick)}`;
+    document.getElementById("lr-guest-avg").textContent = lobby.guest_nick
+      ? `AVG (10): ${await this.getLast10LegsAvg(lobby.guest_nick)}`
+      : "AVG (10): —";
+
+    if (this.lobbySub) this.sb.removeChannel(this.lobbySub);
+    this.lobbySub = this.sb.channel("lobby-" + lobby.id)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "lobbies", filter: `id=eq.${lobby.id}` }, (payload) => {
+        const next = payload.new;
+        this.activeLobby = next;
+        document.getElementById("lr-guest-name").textContent = next.guest_nick || "Oczekiwanie...";
+        if (next.guest_nick) {
+          this.getLast10LegsAvg(next.guest_nick).then(v => {
+            const el = document.getElementById("lr-guest-avg");
+            if (el) el.textContent = `AVG (10): ${v}`;
+          });
+        }
+        if (next.status === "live") {
+          if (!document.getElementById("view-match").classList.contains("active")) {
+            this.launchLobbyScoreboard();
+          } else if (this.activeMatch && this.activeMatch.isLobby) {
+            this.activeMatch.p1_legs = next.state.p1_legs || 0;
+            this.activeMatch.p2_legs = next.state.p2_legs || 0;
+            this.activeMatch.p1_sets = next.state.p1_sets || 0;
+            this.activeMatch.p2_sets = next.state.p2_sets || 0;
+            this.activeMatch.current_leg_state = next.state;
+            this.renderMatchUI();
+          }
+        }
+      })
+      .subscribe();
+
+    this.showView("view-lobby-room");
+  },
+
+  async startLobbyMatch() {
+    if (!this.activeLobby) return;
+    if (!this.activeLobby.guest_nick) return alert("Poczekaj, aż znajomy dołączy za pomocą 6-cyfrowego kodu.");
+    await this.sb.from("lobbies").update({ status: "live" }).eq("id", this.activeLobby.id);
+    this.launchLobbyScoreboard();
+  },
+
+  launchLobbyScoreboard() {
+    const l = this.activeLobby;
+    this.tournament = {
+      id: l.id, name: `Lobby #${l.code}`, start_score: l.start_score,
+      out_mode: l.out_mode, sets_to_win: l.sets_to_win, legs_per_set: l.legs_per_set
+    };
+    this.activeMatch = {
+      id: l.id, isLobby: true,
+      player1_name: l.host_nick, player2_name: l.guest_nick,
+      p1_sets: l.state.p1_sets || 0, p2_sets: l.state.p2_sets || 0,
+      p1_legs: l.state.p1_legs || 0, p2_legs: l.state.p2_legs || 0,
+      first_thrower: 1,
+      current_leg_state: l.state
+    };
+    this.openMatchScreen();
+  },
+
+  leaveLobby() {
+    if (this.lobbySub && this.sb) { this.sb.removeChannel(this.lobbySub); this.lobbySub = null; }
+    this.activeLobby = null;
+    this.openPlayerHub();
+  },
+
+  /* ================= AUTH: GOŚĆ / TARCZA ================= */
   async findTournamentByCodePass(code, pass) {
     if (this.isCloud) {
       const { data } = await this.sb.from("tournaments").select("*").eq("code", code).eq("access_password", pass).maybeSingle();
@@ -156,35 +466,6 @@ const app = {
     return db.tournaments.find(t => t.code === code && t.access_password === pass);
   },
 
-  setTheme(theme) {
-    document.body.dataset.theme = theme;
-    localStorage.setItem("da_theme", theme);
-  },
-
-  async playerAccountRegister() {
-    const nick = document.getElementById("player-nick").value.trim();
-    const pass = document.getElementById("player-acc-pass").value;
-    if (!nick || pass.length < 3) return alert("Podaj nick i hasło (min. 3 znaki).");
-    if (this.isCloud) {
-      const { error } = await this.sb.from("player_accounts").insert({ nick, password_hash: btoa(pass) });
-      if (error) return alert("Taki nick jest już zajęty lub błąd: " + error.message);
-    }
-    alert(`Konto gracza „${nick}” zostało utworzone! Możesz teraz wpisać kod i hasło turnieju.`);
-  },
-
-  async playerAccountLogin() {
-    const nick = document.getElementById("player-nick").value.trim();
-    const pass = document.getElementById("player-acc-pass").value;
-    if (!nick || !pass) return alert("Podaj nick i hasło do konta.");
-    if (this.isCloud) {
-      const { data } = await this.sb.from("player_accounts").select("*").eq("nick", nick).eq("password_hash", btoa(pass)).maybeSingle();
-      if (!data) return alert("Nieprawidłowy nick lub hasło.");
-      this.playerAccount = data;
-    }
-    this.playerNick = nick;
-    alert(`Zalogowano jako ${nick}. Teraz wpisz kod i hasło turnieju, aby dołączyć lub potwierdzić udział.`);
-  },
-  
   async playerEnter() {
     const nick = document.getElementById("player-nick").value.trim();
     const code = document.getElementById("player-code").value.trim();
@@ -283,7 +564,6 @@ const app = {
       player_count: playersInput.length, group_count, group_assign_mode, board_count, scheduled_date, status: "active"
     };
 
-    // Przydział zawodników
     let players = playersInput.map((line, i) => {
       const [nick, grp] = line.split(":");
       return { id: this.uid(), tournament_id: tObj.id, nick: nick.trim(), group_index: grp ? Math.max(0, parseInt(grp) - 1) : 0, seed: i + 1 };
@@ -296,7 +576,6 @@ const app = {
       players.forEach((p, idx) => { if (!playersInput[idx].includes(":")) p.group_index = idx % group_count; });
     }
 
-    // Generowanie tarcz (np. G1-T1, G2-T1 lub T1, T2)
     const boards = [];
     for (let i = 0; i < board_count; i++) {
       const gi = (format === "RR_SE" || format === "RR_SE2") ? (i % group_count) : null;
@@ -306,7 +585,6 @@ const app = {
       boards.push({ id: this.uid(), tournament_id: tObj.id, code: bCode, label: gi !== null ? `Grupa ${gNum} • Tarcza ${localIdx}` : `Tarcza ${i + 1}`, group_index: gi, status: "free", current_match_id: null });
     }
 
-    // Generowanie meczów wg formatu
     const matches = this.generateSchedule(tObj, players, boards);
 
     if (this.isCloud) {
@@ -481,6 +759,7 @@ const app = {
       `;
     }).join("");
   },
+
   getPlayerStatsMap() {
     const map = {};
     this.players.forEach(p => {
@@ -560,8 +839,8 @@ const app = {
           </table>
         </div>
       </div>`;
-  }, 
-  
+  },
+
   computeGroupStandings(gIndex) {
     const gp = this.players.filter(p => p.group_index === gIndex);
     const gm = this.matches.filter(m => m.stage === "group" && m.group_index === gIndex && m.status === "finished");
@@ -710,8 +989,8 @@ const app = {
   newLegState(starter) {
     return {
       startScore: this.tournament.start_score,
-      turn: starter, // 1 | 2
-      p1: [], // [{scored, rem, darts}]
+      turn: starter,
+      p1: [],
       p2: []
     };
   },
@@ -727,6 +1006,11 @@ const app = {
   },
 
   exitMatchScreen() {
+    if (this.activeMatch && this.activeMatch.isLobby) {
+      this.activeMatch = null;
+      this.leaveLobby();
+      return;
+    }
     this.renderTournamentViews();
     this.showView("view-tournament");
   },
@@ -772,7 +1056,6 @@ const app = {
     document.getElementById("m-co-1").textContent = CHECKOUTS[r1] || "";
     document.getElementById("m-co-2").textContent = CHECKOUTS[r2] || "";
 
-    // Historia rzutów (wzorowana na n01)
     const rows = Math.max(st.p1.length, st.p2.length) + 1;
     let html = `<div class="h-row"><div class="h-cell"></div><div class="h-cell">${st.startScore}</div><div class="h-cell h-mid"></div><div class="h-cell"></div><div class="h-cell">${st.startScore}</div></div>`;
     for (let i = 0; i < rows; i++) {
@@ -819,7 +1102,6 @@ const app = {
       this.sumBuf = this.sumBuf.slice(0, -1);
       this.renderMatchUI();
     } else {
-      // Pole puste — cofnięcie kolejki do poprzedniego zawodnika
       this.undoTurn();
     }
   },
@@ -898,7 +1180,6 @@ const app = {
   },
 
   isDoubleAttemptScore(rem) {
-    // Zasada: parzyste 2..40 oraz dokładnie 50 (Bull)
     return (rem >= 2 && rem <= 40 && rem % 2 === 0) || rem === 50;
   },
 
@@ -909,12 +1190,10 @@ const app = {
     const rem = this.getRem(p);
     let newRem = rem - scored;
 
-    // Bust (fura)
     if (newRem < 0 || (this.tournament.out_mode === "DO" && newRem === 1)) {
       scored = 0; newRem = rem;
     }
 
-    // Jeśli gracz zakończył lega (newRem === 0) w trybie Sumy i nie podał jeszcze liczby lotek -> pokaż modal 1 / 2 / 3
     if (newRem === 0 && !skipModal && forceDartsCount === null && this.inputMode === "sum") {
       this._pendingCheckout = { scored, rem, player: p };
       document.getElementById("co-modal-info").textContent =
@@ -936,7 +1215,11 @@ const app = {
     });
 
     if (newRem === 0) {
-      // Wygrany leg
+      // Zapis statystyk ukończonego lega do tabeli player_leg_stats (turnieje + lobby)
+      const srcType = m.isLobby ? "lobby" : "tournament";
+      await this.recordLegStats({ nick: m.player1_name, sourceType: srcType, sourceId: m.id, turns: st.p1, wonLeg: p === 1 });
+      await this.recordLegStats({ nick: m.player2_name, sourceType: srcType, sourceId: m.id, turns: st.p2, wonLeg: p === 2 });
+
       if (p === 1) m.p1_legs++; else m.p2_legs++;
       const legsToWin = this.tournament.legs_per_set;
       if (m.p1_legs >= legsToWin || m.p2_legs >= legsToWin) {
@@ -951,7 +1234,6 @@ const app = {
       m.current_leg_state = this.newLegState(nextStarter);
     } else {
       st.turn = p === 1 ? 2 : 1;
-      // Automatyczne przełączenie na tryb "1 lotka" gdy kolejny gracz ma <= 40 i parzystą (lub 50)
       const nextRem = this.getRem(st.turn);
       if (this.inputMode === "sum" && nextRem <= 40 && nextRem > 0) {
         this.inputMode = "dart";
@@ -980,7 +1262,6 @@ const app = {
     const newVal = parseInt(raw, 10);
     if (isNaN(newVal) || newVal < 0 || newVal > 180) return alert("Podaj liczbę od 0 do 180.");
     arr[idx].scored = newVal;
-    // Przelicz pozostałe punkty (To Go) od tej kolejki w dół
     let runningRem = idx === 0 ? st.startScore : arr[idx - 1].rem;
     for (let k = idx; k < arr.length; k++) {
       const next = runningRem - arr[k].scored;
@@ -995,7 +1276,7 @@ const app = {
     await this.saveMatch(this.activeMatch);
     this.renderMatchUI();
   },
-  
+
   async undoTurn() {
     const st = this.activeMatch.current_leg_state;
     const prev = st.turn === 1 ? 2 : 1;
@@ -1009,18 +1290,30 @@ const app = {
 
   async finishMatch(winnerSlot) {
     const m = this.activeMatch;
+    const wName = winnerSlot === 1 ? m.player1_name : m.player2_name;
+
+    if (m.isLobby) {
+      if (this.isCloud) {
+        await this.sb.from("lobbies").update({
+          status: "finished",
+          winner_nick: wName,
+          state: { ...m.current_leg_state, p1_legs: m.p1_legs, p2_legs: m.p2_legs, p1_sets: m.p1_sets, p2_sets: m.p2_sets }
+        }).eq("id", m.id);
+      }
+      alert(`Koniec meczu w lobby! Wygrywa ${wName}.`);
+      this.exitMatchScreen();
+      return;
+    }
+
     m.winner_slot = winnerSlot;
     m.status = "finished";
 
-    // Zwolnij tarczę
     if (m.board_id) {
       const b = this.boards.find(x => x.id === m.board_id);
       if (b) { b.status = "free"; b.current_match_id = null; await this.saveBoard(b); }
     }
 
-    // Automatyczny awans w drabince
     const wId = winnerSlot === 1 ? m.player1_id : m.player2_id;
-    const wName = winnerSlot === 1 ? m.player1_name : m.player2_name;
     const lId = winnerSlot === 1 ? m.player2_id : m.player1_id;
     const lName = winnerSlot === 1 ? m.player2_name : m.player1_name;
 
@@ -1082,6 +1375,18 @@ const app = {
 
   /* ================= ZAPIS DO BAZY ================= */
   async saveMatch(m) {
+    if (m.isLobby) {
+      if (this.isCloud) {
+        await this.sb.from("lobbies").update({
+          state: {
+            ...m.current_leg_state,
+            p1_legs: m.p1_legs, p2_legs: m.p2_legs,
+            p1_sets: m.p1_sets, p2_sets: m.p2_sets
+          }
+        }).eq("id", m.id);
+      }
+      return;
+    }
     if (this.isCloud) await this.sb.from("matches").update(m).eq("id", m.id);
     else {
       const db = this.localRead();
