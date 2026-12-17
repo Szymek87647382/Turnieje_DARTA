@@ -23,7 +23,7 @@
     <section id="view-auth" class="view active">
       <div class="auth-hero">
         <h1>Organizacja i obsługa turniejów darta na żywo</h1>
-        <p>Wybierz rolę, aby rozpocząć lub dołączyć do turnieju.</p>
+        <p>Wybierz rolę, aby rozpocząć lub dołączyć do turnieju albo gry online.</p>
       </div>
 
       <div class="auth-tabs">
@@ -57,15 +57,15 @@
           <input type="text" id="player-nick" placeholder="np. Kowal" />
         </div>
         <div class="form-group">
-          <label>Hasło do konta gracza (opcjonalnie — bez e-maila, do zbierania statystyk)</label>
+          <label>Hasło do konta gracza (bez e-maila — do lobby i zbierania statystyk)</label>
           <input type="password" id="player-acc-pass" placeholder="Wpisz hasło, aby się zalogować/założyć konto" />
         </div>
         <div class="btn-row" style="margin-bottom:14px">
+          <button class="btn btn-primary" onclick="app.playerAccountLogin()">Zaloguj na konto</button>
           <button class="btn btn-secondary" onclick="app.playerAccountRegister()">Załóż konto gracza</button>
-          <button class="btn btn-secondary" onclick="app.playerAccountLogin()">Zaloguj na konto</button>
         </div>
         <hr style="border:0;border-top:1px solid var(--border);margin:12px 0" />
-        <p class="muted" style="margin-bottom:8px">Dołącz do turnieju (lub potwierdź udział):</p>
+        <p class="muted" style="margin-bottom:8px">Lub wejdź od razu jako gość do turnieju:</p>
         <div class="form-row">
           <div class="form-group">
             <label>4-cyfrowy kod turnieju</label>
@@ -76,7 +76,7 @@
             <input type="password" id="player-pass" placeholder="Hasło" />
           </div>
         </div>
-        <button class="btn btn-primary btn-block" onclick="app.playerEnter()">Wejdź / Potwierdź udział</button>
+        <button class="btn btn-secondary btn-block" onclick="app.playerEnter()">Wejdź / Potwierdź udział</button>
       </div>
 
       <!-- Panel Telefon przy tarczy -->
@@ -98,6 +98,120 @@
           <input type="text" id="board-station-code" placeholder="np. G1-T1 lub T1" />
         </div>
         <button class="btn btn-primary btn-block" onclick="app.boardLogin()">Połącz z tarczą</button>
+      </div>
+    </section>
+
+    <!-- 1B. PANEL KONTA GRACZA (HUB: LOBBY ONLINE + TURNIEJE + STATYSTYKI ŁĄCZNE) -->
+    <section id="view-player-hub" class="view">
+      <div class="section-header">
+        <div>
+          <h2>
+            <span id="hub-nick">Gracz</span>
+            <span id="hub-avg-badge" class="badge badge-live" style="margin-left:8px">AVG (10 legów): —</span>
+          </h2>
+          <p class="muted">Twórz luźne gry online na 6-cyfrowy kod, dołączaj do turniejów i sprawdzaj łączne statystyki.</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="app.logout()">Wyloguj</button>
+      </div>
+
+      <div class="sub-tabs" id="hub-tabs">
+        <button class="tab-btn active" data-htab="lobby" onclick="app.switchHubTab('lobby')">Lobby / Gra Online</button>
+        <button class="tab-btn" data-htab="tournaments" onclick="app.switchHubTab('tournaments')">Wejdź do Turnieju</button>
+        <button class="tab-btn" data-htab="stats" onclick="app.switchHubTab('stats')">Rozbudowane Statystyki</button>
+      </div>
+
+      <!-- ZAKŁADKA 1: LOBBY ONLINE -->
+      <div id="hub-tab-lobby" class="grid-cards">
+        <div class="card">
+          <h3>Utwórz nowe lobby (6-cyfrowy kod)</h3>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Punkty startowe</label>
+              <select id="lb-start">
+                <option value="501" selected>501</option>
+                <option value="301">301</option>
+                <option value="701">701</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Kończenie</label>
+              <select id="lb-out">
+                <option value="DO" selected>Double Out</option>
+                <option value="SO">Straight Out</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Setów do wygranej</label>
+              <input type="number" id="lb-sets" min="1" max="11" value="1" />
+            </div>
+            <div class="form-group">
+              <label>Legów w secie</label>
+              <input type="number" id="lb-legs" min="1" max="15" value="3" />
+            </div>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="app.createLobby()">Utwórz lobby i wygeneruj kod</button>
+        </div>
+
+        <div class="card">
+          <h3>Dołącz do lobby znajomego</h3>
+          <p class="muted" style="margin-bottom:10px">Wpisz 6-cyfrowy kod otrzymany od gospodarza gry.</p>
+          <div class="form-group">
+            <label>6-cyfrowy kod lobby</label>
+            <input type="text" id="lb-join-code" maxlength="6" inputmode="numeric" placeholder="np. 482915" />
+          </div>
+          <button class="btn btn-secondary btn-block" onclick="app.joinLobby()">Dołącz do gry</button>
+        </div>
+      </div>
+
+      <!-- ZAKŁADKA 2: TURNIEJE -->
+      <div id="hub-tab-tournaments" class="hidden">
+        <div class="card">
+          <h3>Dołącz do turnieju</h3>
+          <div class="form-row">
+            <div class="form-group">
+              <label>4-cyfrowy kod turnieju</label>
+              <input type="text" id="hub-t-code" maxlength="4" inputmode="numeric" placeholder="1234" />
+            </div>
+            <div class="form-group">
+              <label>Hasło turnieju</label>
+              <input type="password" id="hub-t-pass" placeholder="Hasło" />
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="app.enterTournamentFromHub()">Wejdź do turnieju</button>
+        </div>
+      </div>
+
+      <!-- ZAKŁADKA 3: ROZBUDOWANE STATYSTYKI -->
+      <div id="hub-tab-stats" class="hidden">
+        <div id="hub-stats-content" class="card"></div>
+      </div>
+    </section>
+
+    <!-- 1C. POKÓJ LOBBY (OCZEKIWANIE NA GOŚCIA) -->
+    <section id="view-lobby-room" class="view">
+      <div class="card modal-card text-center">
+        <h2>Lobby Online</h2>
+        <p class="muted">Wyślij znajomemu ten 6-cyfrowy kod, aby dołączył:</p>
+        <div id="lr-code" style="font-size:2.4rem;font-weight:900;letter-spacing:4px;color:var(--yellow);margin:14px 0">000000</div>
+        <p id="lr-settings" class="muted"></p>
+        <div class="bull-players" style="margin-top:16px">
+          <div class="card">
+            <div class="muted">Gospodarz</div>
+            <strong id="lr-host-name">—</strong>
+            <div id="lr-host-avg" class="avg-pill" style="display:block;margin-top:4px">AVG (10): —</div>
+          </div>
+          <div class="card">
+            <div class="muted">Gość</div>
+            <strong id="lr-guest-name">Oczekiwanie...</strong>
+            <div id="lr-guest-avg" class="avg-pill" style="display:block;margin-top:4px">AVG (10): —</div>
+          </div>
+        </div>
+        <div class="btn-row center" style="margin-top:18px">
+          <button id="lr-start-btn" class="btn btn-primary" onclick="app.startLobbyMatch()">Rozpocznij mecz</button>
+          <button class="btn btn-ghost" onclick="app.leaveLobby()">Wyjdź z lobby</button>
+        </div>
       </div>
     </section>
 
@@ -291,7 +405,6 @@
 
     <!-- 7. EKRAN MECZU — LICZNIK 501 (WZOROWANY NA n01 DARTS) -->
     <section id="view-match" class="view match-fullscreen">
-      <!-- Górna belka meczu -->
       <div class="m-header">
         <div class="m-player" id="m-p1-header">
           <span class="turn-dot" id="m-dot-1">●</span>
@@ -308,7 +421,6 @@
         <button class="icon-btn" title="Ustawienia / Tryb klawiatury" onclick="app.openMatchSettings()">⚙️</button>
       </div>
 
-      <!-- Nagłówek tabeli -->
       <div class="m-table-head">
         <div>Scored</div>
         <div>To Go</div>
@@ -317,10 +429,8 @@
         <div>To Go</div>
       </div>
 
-      <!-- Historia rzutów (podzielona pionową linią) -->
       <div id="m-history" class="m-history"></div>
 
-      <!-- Duże liczniki punktów na żywo -->
       <div class="m-big-scores">
         <div id="m-big-1" class="big-score active">
           <div class="big-num" id="m-rem-1">501</div>
@@ -334,7 +444,6 @@
         </div>
       </div>
 
-      <!-- Pasek akcji nad klawiaturą -->
       <div class="m-action-bar">
         <button onclick="app.exitMatchScreen()">Exit</button>
         <button onclick="app.undoTurn()">Cofnij</button>
@@ -342,14 +451,11 @@
         <button onclick="app.openMatchSettings()">Tryb: <span id="m-mode-label">Suma</span></button>
       </div>
 
-      <!-- Podgląd bieżącego wpisu (dla wszystkich 3 trybów) -->
       <div id="m-input-preview" class="m-input-preview">
         <span id="m-preview-text">Wpisz wynik...</span>
       </div>
 
-      <!-- KLAWIATURY (3 TRYBY, STAŁA WYSOKOŚĆ, NIE ZASŁANIAJĄ EKRANU) -->
       <div id="kb-container" class="kb-container">
-        <!-- Tryb 1: Suma 3 lotek -->
         <div id="kb-mode-sum" class="kb-grid-num">
           <button onclick="app.kbNum('1')">1</button>
           <button onclick="app.kbNum('2')">2</button>
@@ -365,7 +471,6 @@
           <button class="kb-enter" onclick="app.kbEnter()">Enter</button>
         </div>
 
-        <!-- Tryb 2: Każda lotka osobno -->
         <div id="kb-mode-dart" class="kb-grid-num hidden">
           <button onclick="app.kbDartNum('1')">1</button>
           <button onclick="app.kbDartNum('2')">2</button>
@@ -381,7 +486,6 @@
           <button class="kb-enter" onclick="app.kbDartAdd()">OK</button>
         </div>
 
-        <!-- Tryb 3: Klawiatura Triple (T) / Double (D) -->
         <div id="kb-mode-td" class="kb-td hidden">
           <div class="td-mods">
             <button id="td-btn-t" class="btn-t" onclick="app.setTdMod('T')">TRIPLE (T)</button>
@@ -402,7 +506,7 @@
       </div>
     </section>
 
-    <!-- MODAL USTAWIEŃ MECZU (KOŁO ZĘBATE) -->
+    <!-- MODAL USTAWIEŃ MECZU -->
     <div id="modal-settings" class="modal-backdrop hidden">
       <div class="card modal-inner">
         <h3>Ustawienia wpisywania wyników</h3>
@@ -444,7 +548,7 @@
         <p class="muted" style="font-size:0.8rem">Możesz też kliknąć 1, 2 lub 3 na klawiaturze.</p>
       </div>
     </div>
-    
+
     <!-- MODAL STATYSTYK MECZU -->
     <div id="modal-stats" class="modal-backdrop hidden">
       <div class="card modal-inner">
